@@ -1,3 +1,7 @@
+## 0.6.12 (2026-12-01)
+
+### BREAKING CHANGES
+* Python 3.9 is no longer supported; the package now requires Python 3.10 or newer. Blender 3.6, the oldest supported Blender version, already ships Python 3.10, so supported Blender installs aren't affected. If you run the adaptor or submitter with a standalone Python 3.9 interpreter, upgrade it to 3.10 or newer. This change also fixes the installer build, which was failing while bundling dependencies. (#425)
 ## 0.6.11 (2026-11-23)
 
 ### Bug Fixes
