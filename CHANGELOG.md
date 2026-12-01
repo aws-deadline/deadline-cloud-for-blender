@@ -1,7 +1,12 @@
-## 0.6.11 (2026-11-23)
+## 0.6.12 (2026-12-01)
 
 ### Bug Fixes
+* Fixed installer builds failing while bundling dependencies that no longer support Python 3.9. (#425)
 * Fixed an issue where artists with access only to a queue or fleet saw an empty farm list in the submitter. Farms reachable through queue or fleet membership now show up. (#423)
+
+### Compatibility
+* Removed support for end-of-life Python 3.9. The package now requires Python 3.10 or newer. Supported Blender versions are unchanged: Blender 3.6 and later already bundle Python 3.10 or newer. Upgrade any standalone Python 3.9 environment used to run the adaptor or submitter before installing this release. (#425)
+
 ## 0.6.10 (2026-11-20)
 
 ### Features
