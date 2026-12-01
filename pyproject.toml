@@ -7,7 +7,7 @@ name = "deadline-cloud-for-blender"
 dynamic = ["version"]
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 description = "AWS Deadline Cloud for Blender"
 authors = [
   {name = "Amazon Web Services"},
@@ -17,7 +17,6 @@ classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Programming Language :: Python",
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
@@ -29,8 +28,7 @@ classifiers = [
   "Intended Audience :: Developers",
   "Intended Audience :: End Users/Desktop",
 ]
-# Blender 2.9 uses Python version 3.9
-# Blender 3.1-4.0 uses Python version 3.10
+# Blender 3.6-4.0 uses Python version 3.10
 # Blender 4.1-5.0 uses Python version 3.11
 # Blender 5.1+ uses Python version 3.13
 
@@ -127,7 +125,7 @@ exclude = [".kiro"]
 [tool.ruff.lint]
 ignore = [
     "E501",
-    # Rules newly enforced in ruff 0.16 - suppress for Python 3.9 compat or intentional patterns
+    # Rules newly enforced in ruff 0.16 - retain existing style and intentional patterns
     "B008",      # function-call-in-default-argument
     "BLE001",    # blind-except (intentional broad catch)
     "FA100",     # future-annotations-import (47 files)
@@ -135,11 +133,12 @@ ignore = [
     "PLR1704",   # redefined-argument-from-local
     "RUF012",    # mutable-class-default
     "SIM113",    # enumerate-for-loop
-    "SIM117",    # multiple-with-statements (Python 3.9 compat)
+    "SIM117",    # multiple-with-statements
     "TRY002",    # raise-vanilla-class (scripts)
-    "UP006",     # non-pep585-annotation (Python 3.9 compat)
-    "UP035",     # deprecated-import (Python 3.9 compat)
-    "UP045",     # non-pep604-annotation (Python 3.9 compat)
+    "UP006",     # non-pep585-annotation
+    "UP007",     # non-pep604-annotation (retain existing annotations after raising the Python floor)
+    "UP035",     # deprecated-import
+    "UP045",     # non-pep604-annotation
 ]
 
 [tool.ruff.lint.isort]

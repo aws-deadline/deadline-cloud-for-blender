@@ -69,5 +69,5 @@ only that an error was raised.
 
 ### Code style
 
-CI runs the unit tests on Python 3.9 to 3.13 on Linux, macOS and Windows, so code and tests must
+CI runs the unit tests on Python 3.10 to 3.13 on Linux, macOS and Windows, so code and tests must
 work on all of them. The line length is 100, and `hatch run lint` must pass.
