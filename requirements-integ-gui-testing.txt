@@ -5,4 +5,4 @@ moto[server,s3,sts] == 5.*
 pytest-timeout == 2.*
 # The mock backend parses each submitted job template with openjd-model. Without it CreateJob
 # returns a 500 and the submitter's progress dialog never completes.
-openjd-model >= 0.14.0
+openjd-model >= 0.15.0
