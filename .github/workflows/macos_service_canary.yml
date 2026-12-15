@@ -1,9 +1,10 @@
 name: macOS Service Canary
 
-# Renders the minimal integration-test scene through AWS Deadline Cloud on a macOS worker. The
-# runner registers itself as a worker in a macOS customer-managed fleet, submits the job to that
-# fleet's queue, renders it through the worker agent as the queue's job user, and checks the frames
-# against the integration tests' reference images. See test/service_canary.
+# Runs the customer path for Blender on a macOS worker end to end: the submitter add-on exports the
+# minimal integration-test scene, the bundle is submitted to AWS Deadline Cloud, the runner (registered
+# as a worker in a macOS customer-managed fleet) renders it through the worker agent as the queue's
+# job user, and the frames are checked against the integration tests' reference images. See
+# test/service_canary.
 #
 # It installs the released worker agent from PyPI, which is what customers run; the agent's own
 # canaries cover its mainline. Results go to CloudWatch (DccMacosServiceCanary/Success), which alarms
@@ -66,7 +67,7 @@ jobs:
           echo "::add-mask::${QUEUE_ID}"
           echo "::add-mask::${FLEET_ID}"
 
-      - name: Install Blender
+      - name: Install Blender and the submitter add-on
         env:
           # Pinned builds with SHA-256 checks; download.blender.org refuses scripted downloads.
           INSTALLER_BUCKET: ${{ secrets.INSTALLER_BUCKET }}

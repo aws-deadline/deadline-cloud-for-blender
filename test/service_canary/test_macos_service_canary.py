@@ -2,11 +2,13 @@
 """
 macOS service canary: a Blender render through AWS Deadline Cloud on a macOS worker.
 
-The integration tests run the adaptor against a local Blender with `openjd run`. This test runs the
-same minimal scene through the service instead: the GitHub-hosted runner registers itself as a
-worker in a macOS customer-managed fleet, submits the job bundle to that fleet's queue, picks the
-job up through the worker agent's launchd daemon as the queue's job user, and downloads the frames
-through job attachments. The frames must match the integration tests' reference images.
+The integration tests export a bundle with the submitter and run the adaptor against a local
+Blender with `openjd run`, separately. This test chains the whole customer path through the service
+instead: the submitter add-on exports the minimal scene's job bundle, the bundle is submitted
+unchanged to the canary queue, the GitHub-hosted runner (registered as a worker in that queue's
+macOS customer-managed fleet) picks the job up through the worker agent's launchd daemon as the
+queue's job user, and the frames come back through job attachments. They must match the
+integration tests' reference images.
 
 Run it only on a disposable macOS host: it installs the worker agent with deadline-cloud-test-fixtures'
 `LocalMacWorker`, which creates accounts, a sudoers rule and a LaunchDaemon that it does not remove.
@@ -30,6 +32,7 @@ from deadline_test_fixtures.deadline.resources import Farm, Fleet
 from deadline_test_fixtures.deadline.worker import LocalMacWorker
 
 from ..integ.helpers.image_comparison import assert_all_images_close
+from ..integ.helpers.test_runners import run_blender_submitter_test
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "darwin" or os.environ.get("USE_LOCAL_MAC_WORKER", "").lower() != "true",
@@ -65,6 +68,31 @@ def farm_id() -> str:
 @pytest.fixture(scope="module")
 def queue_id() -> str:
     return _env("CANARY_QUEUE_ID")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def deadline_config(
+    farm_id: str, queue_id: str, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[None]:
+    """Point the submitter and the CLI at the canary farm and queue, as a customer's config would.
+
+    A throwaway config file, so the runner's own Deadline Cloud config never applies. Blender and
+    `deadline` run as subprocesses and inherit the variable.
+    """
+    from deadline.client import config
+
+    previous = os.environ.get("DEADLINE_CONFIG_FILE_PATH")
+    os.environ["DEADLINE_CONFIG_FILE_PATH"] = str(tmp_path_factory.mktemp("deadline") / "config")
+    config.set_setting("defaults.farm_id", farm_id)
+    config.set_setting("defaults.queue_id", queue_id)
+    config.set_setting("settings.auto_accept", "true")
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("DEADLINE_CONFIG_FILE_PATH", None)
+        else:
+            os.environ["DEADLINE_CONFIG_FILE_PATH"] = previous
 
 
 @pytest.fixture(scope="module")
@@ -144,23 +172,27 @@ def _record_versions(agent_venv: str) -> None:
             handle.write("\n".join(f"- {line}" for line in lines) + "\n")
 
 
-def _submit(farm_id: str, queue_id: str, scene: Path, output_dir: Path) -> str:
-    """Submit the integration tests' minimal-scene bundle with the same parameters they use."""
-    parameters = {
-        "BlenderFile": str(scene),
-        "OutputFileName": "image_####",
-        "OutputDir": str(output_dir),
-        "RenderScene": "Scene",
-        "RenderEngine": "cycles",
-        "Frames": "1-2",
-        "ResolutionX": "640",
-        "ResolutionY": "480",
-    }
+def _export_with_submitter(blender: Path, job_bundle_dir: Path, output_dir: Path) -> None:
+    """Export the minimal scene's job bundle with the submitter add-on.
+
+    Uses the integration tests' export script, so the bundle carries the same parameters their
+    reference images were rendered with: frames 1-2 at 640x480 with Cycles, every renderable view
+    layer and camera, and `output_dir` as the output directory.
+    """
+    result = run_blender_submitter_test(
+        blender, MINIMAL_TEST / "_test_blend.py", str(job_bundle_dir), str(output_dir)
+    )
+    assert result.returncode == 0, "the submitter failed to export a job bundle"
+    assert (job_bundle_dir / "template.yaml").is_file(), "the submitter exported no template"
+
+
+def _submit(farm_id: str, queue_id: str, job_bundle_dir: Path) -> str:
+    """Submit the exported bundle unchanged; its parameter_values.yaml carries every value."""
     args = [
         "deadline",
         "bundle",
         "submit",
-        str(MINIMAL_TEST / "expected_job_bundle"),
+        str(job_bundle_dir),
         "--farm-id",
         farm_id,
         "--queue-id",
@@ -171,8 +203,6 @@ def _submit(farm_id: str, queue_id: str, scene: Path, output_dir: Path) -> str:
         "--output",
         "json",
     ]
-    for name, value in parameters.items():
-        args += ["--parameter", f"{name}={value}"]
     result = subprocess.run(args, capture_output=True, text=True, check=False)
     print(result.stdout)
     print(result.stderr, file=sys.stderr)
@@ -230,9 +260,14 @@ def test_blender_renders_on_a_macos_worker(
 ) -> None:
     blender_version = _env("BLENDER_VERSION")
     major_minor = ".".join(blender_version.split(".")[:2])
+    blender = Path(f"/Applications/Blender-{blender_version}.app/Contents/MacOS/Blender")
+    job_bundle_dir = tmp_path / "job_bundle"
     output_dir = tmp_path / "output"
+    job_bundle_dir.mkdir()
+    output_dir.mkdir()
 
-    job_id = _submit(farm_id, queue_id, MINIMAL_TEST / "scene" / "test.blend", output_dir)
+    _export_with_submitter(blender, job_bundle_dir, output_dir)
+    job_id = _submit(farm_id, queue_id, job_bundle_dir)
     status = _wait_for_job(deadline_client, farm_id, queue_id, job_id)
     if status != "SUCCEEDED":
         _print_session_logs(region, farm_id, queue_id, job_id)
