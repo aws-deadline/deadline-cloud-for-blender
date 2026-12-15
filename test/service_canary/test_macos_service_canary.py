@@ -105,8 +105,8 @@ def worker(farm_id: str, region: str, deadline_client) -> Iterator[LocalMacWorke
 def _record_versions(agent_venv: str) -> None:
     """Record which worker agent and client this run tested, in the log and the run summary.
 
-    The released variant resolves to whatever PyPI serves today and the mainline variant to a
-    commit, so without this a result can't be tied to the code it exercised.
+    The agent and client are unpinned, so each run resolves to whatever PyPI serves that day;
+    without this a result can't be tied to the code it exercised.
     """
     agent = subprocess.run(
         [
