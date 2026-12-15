@@ -76,6 +76,15 @@ BLENDER_TEMP_ALLOWLIST = "{root}"
 setup = "python ./pipeline/setup-runner.py --versions {matrix:blender} --python-version {matrix:python} {args}"
 test = "pytest --no-cov {args:test/integ} -vvv --numprocesses=1"
 
+[envs.service-canary]
+# Runs only on a disposable macOS runner; see .github/workflows/macos_service_canary.yml.
+pre-install-commands = [
+  "pip install -r requirements-integ-testing.txt -r requirements-testing.txt -r requirements-service-canary.txt"
+]
+
+[envs.service-canary.scripts]
+test = "pytest --no-cov {args:test/service_canary} -vvv --numprocesses=0"
+
 [envs.integ-gui]
 # GUI tests need a Python whose major.minor matches the Blender under test: Blender imports
 # this environment's site-packages. Choose it with HATCH_PYTHON (see DEVELOPMENT.md).
