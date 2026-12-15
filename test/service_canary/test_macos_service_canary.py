@@ -95,10 +95,53 @@ def worker(farm_id: str, region: str, deadline_client) -> Iterator[LocalMacWorke
         deadline_client=deadline_client,
     )
     worker.start()
+    _record_versions(worker.venv_path)
     try:
         yield worker
     finally:
         worker.stop()
+
+
+def _record_versions(agent_venv: str) -> None:
+    """Record which worker agent and client this run tested, in the log and the run summary.
+
+    The released variant resolves to whatever PyPI serves today and the mainline variant to a
+    commit, so without this a result can't be tied to the code it exercised.
+    """
+    agent = subprocess.run(
+        [
+            "sudo",
+            "-n",
+            f"{agent_venv}/bin/python",
+            "-m",
+            "pip",
+            "show",
+            "deadline-cloud-worker-agent",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    agent_version = next(
+        (
+            line.split(":", 1)[1].strip()
+            for line in agent.splitlines()
+            if line.startswith("Version:")
+        ),
+        "unknown",
+    )
+    from deadline.client import version as client_version
+
+    lines = [
+        f"Worker agent: {agent_version} ({os.environ.get('WORKER_AGENT_REQUIREMENT', 'default')})",
+        f"Deadline Cloud client: {client_version}",
+        f"Blender: {_env('BLENDER_VERSION')}",
+    ]
+    print("\n".join(lines))
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as handle:
+            handle.write("\n".join(f"- {line}" for line in lines) + "\n")
 
 
 def _submit(farm_id: str, queue_id: str, scene: Path, output_dir: Path) -> str:
