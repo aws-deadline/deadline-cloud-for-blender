@@ -1,0 +1,5 @@
+# The macOS service canary (test/service_canary). Unpinned on purpose: the canary tests the
+# released client, worker agent and fixtures customers would install today.
+deadline
+deadline-cloud-test-fixtures
+boto3

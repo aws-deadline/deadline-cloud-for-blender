@@ -1,0 +1,125 @@
+name: macOS Service Canary
+
+# Renders the minimal integration-test scene through AWS Deadline Cloud on a macOS worker. The
+# runner registers itself as a worker in a macOS customer-managed fleet, submits the job to that
+# fleet's queue, renders it through the worker agent as the queue's job user, and checks the frames
+# against the integration tests' reference images. See test/service_canary.
+#
+# Results go to CloudWatch (DccMacosServiceCanary/Success), which alarms when 12 hours pass without
+# a successful run. The farm, fleet, queue and role are in BealineClientSoftwareCDK
+# (MacosServiceCanary in DccIntegTestStack); the role trusts only this file on mainline.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  # One worker at a time: overlapping runs would register two workers that can take each
+  # other's jobs.
+  group: macos-service-canary
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  BLENDER_VERSION: "4.5.13"
+  BLENDER_PYTHON_VERSION: "3.11"
+  METRIC_NAMESPACE: DccMacosServiceCanary
+
+jobs:
+  canary:
+    name: Blender on a macOS worker
+    if: github.repository == 'aws-deadline/deadline-cloud-for-blender' && github.ref == 'refs/heads/mainline'
+    runs-on: macos-26
+    timeout-minutes: 90
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.BLENDER_PYTHON_VERSION }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.MACOS_CANARY_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+          # The worker agent keeps these credentials for the whole run; the role allows 2h.
+          role-duration-seconds: 7200
+          mask-aws-account-id: true
+
+      - name: Mask resource IDs
+        env:
+          FARM_ID: ${{ secrets.MACOS_CANARY_FARM_ID }}
+          QUEUE_ID: ${{ secrets.MACOS_CANARY_QUEUE_ID }}
+          FLEET_ID: ${{ secrets.MACOS_CANARY_FLEET_ID }}
+        run: |
+          echo "::add-mask::${FARM_ID}"
+          echo "::add-mask::${QUEUE_ID}"
+          echo "::add-mask::${FLEET_ID}"
+
+      - name: Install Blender
+        env:
+          # Pinned builds with SHA-256 checks; download.blender.org refuses scripted downloads.
+          INSTALLER_BUCKET: ${{ secrets.INSTALLER_BUCKET }}
+        run: |
+          python ./pipeline/setup-runner.py --versions "${BLENDER_VERSION}" --python-version "${BLENDER_PYTHON_VERSION}"
+
+      - name: Install a Python every user can read
+        # The worker agent runs a helper as the job user with its venv's base interpreter, and the
+        # runner's toolcache Python sits under /Users/runner, which the job user can't read.
+        run: |
+          python -m pip install --quiet uv
+          sudo mkdir -p /Users/Shared/deadline-canary-python
+          sudo chown "$(id -u)" /Users/Shared/deadline-canary-python
+          UV_PYTHON_INSTALL_DIR=/Users/Shared/deadline-canary-python uv python install "${BLENDER_PYTHON_VERSION}"
+          WORKER_PYTHON="$(UV_PYTHON_INSTALL_DIR=/Users/Shared/deadline-canary-python uv python find --managed-python "${BLENDER_PYTHON_VERSION}")"
+          chmod -R a+rX /Users/Shared/deadline-canary-python
+          echo "WORKER_PYTHON=${WORKER_PYTHON}" >> "$GITHUB_ENV"
+
+      - name: Put Blender and the adaptor on the job user's PATH
+        # What a customer's macOS worker needs: the job runs `blender-openjd`, which finds Blender
+        # on PATH. Wrappers, not symlinks: Blender locates its bundled Python from the path it was
+        # started by, so a symlinked Blender fails to start its Python.
+        run: |
+          "${WORKER_PYTHON}" -m venv /Users/Shared/blender-openjd
+          /Users/Shared/blender-openjd/bin/pip install --quiet .
+          chmod -R a+rX /Users/Shared/blender-openjd
+          sudo mkdir -p /usr/local/bin
+          printf '#!/bin/sh\nexec "/Applications/Blender-%s.app/Contents/MacOS/Blender" "$@"\n' "${BLENDER_VERSION}" \
+            | sudo tee /usr/local/bin/blender >/dev/null
+          printf '#!/bin/sh\nexec /Users/Shared/blender-openjd/bin/blender-openjd "$@"\n' \
+            | sudo tee /usr/local/bin/blender-openjd >/dev/null
+          sudo chmod 755 /usr/local/bin/blender /usr/local/bin/blender-openjd
+
+      - name: Run the canary
+        env:
+          CANARY_FARM_ID: ${{ secrets.MACOS_CANARY_FARM_ID }}
+          CANARY_QUEUE_ID: ${{ secrets.MACOS_CANARY_QUEUE_ID }}
+          CANARY_FLEET_ID: ${{ secrets.MACOS_CANARY_FLEET_ID }}
+          # deadline-cloud-test-fixtures refuses to install the agent onto a host without this.
+          USE_LOCAL_MAC_WORKER: "true"
+          DEADLINE_CLOUD_TELEMETRY_OPT_OUT: "true"
+        run: |
+          python -m pip install --quiet hatch
+          hatch run service-canary:test
+
+      - name: Publish the result
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          value=0
+          if [ "${OUTCOME}" = "success" ]; then value=1; fi
+          aws cloudwatch put-metric-data \
+            --namespace "${METRIC_NAMESPACE}" \
+            --metric-name Success \
+            --dimensions Repository=deadline-cloud-for-blender \
+            --value "${value}"
