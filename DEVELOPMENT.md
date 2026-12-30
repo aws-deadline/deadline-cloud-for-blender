@@ -9,6 +9,16 @@ The deadline.blender_adaptor package is an adaptor that renders blender scenes t
 
 ## Build / Test / Release
 
+### Automatic release bumps
+
+The weekly release workflow creates a release PR when semantic-release finds a
+version bump. Non-breaking `feat`, `fix`, `refactor`, and `perf` commits trigger a
+patch release. Routine `chore` commits, including test and release-tool dependency
+updates, do not trigger a release; breaking changes still trigger a version bump.
+
+For an intentional maintenance release, dispatch **Release: Bump** with
+`force_version_bump` set to `patch`, and add release notes to the generated PR.
+
 ### Build the package
 
 ```bash

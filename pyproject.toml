@@ -223,7 +223,6 @@ allowed_tags = [
 ]
 minor_tags = []
 patch_tags = [
-  "chore",
   "feat",
   "fix",
   "refactor",
